@@ -1,0 +1,12 @@
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+# Généré par « xcodegen generate »
+Talkie.xcodeproj/
+iOS/Info.plist
+Watch/Info.plist
+iOS/Talkie.entitlements
+Watch/TalkieWatch.entitlements
+*.p8
+*.ipa

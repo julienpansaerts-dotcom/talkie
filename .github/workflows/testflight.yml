@@ -1,0 +1,140 @@
+name: TestFlight
+
+# Onglet Actions › TestFlight › Run workflow (marche aussi depuis l'app GitHub du téléphone).
+# Relancé tout seul tous les deux mois : un build TestFlight expire au bout de 90 jours.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 3 */2 *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: com.julienpansaerts.talkie
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Vérifier les secrets et installer la clé Apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=0
+          for name in TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 PROJECT_REF; do
+            [ -n "${!name}" ] || { echo "::error::Secret manquant pour $name (voir docs/PUBLIER.md)"; missing=1; }
+          done
+          [ $missing = 0 ] || exit 1
+          mkdir -p "$RUNNER_TEMP/private_keys"
+          key="$RUNNER_TEMP/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Vérifier que le serveur répond
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 3 \
+            "https://${PROJECT_REF}.supabase.co/functions/v1/talkie/health" \
+            || { echo "::error::Le serveur ne répond pas : lance d'abord le workflow « Serveur »."; exit 1; }
+
+      - name: Préparer le compte Apple
+        run: node .github/scripts/apple-setup.mjs
+
+      - name: Choisir Xcode et générer le projet
+        run: |
+          bash .github/scripts/select-xcode.sh
+          brew install --quiet xcodegen
+          xcodegen generate
+
+      - name: Archiver
+        run: |
+          xcodebuild archive -project Talkie.xcodeproj -scheme Talkie -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Talkie.xcarchive" \
+            TALKIE_API_HOST="${PROJECT_REF}.supabase.co" DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" CODE_SIGNING_ALLOWED=NO \
+            > archive.log 2>&1 || { grep -E "error:" archive.log | sort -u | head -40; exit 1; }
+
+      # Signer directement l'archive exigerait un certificat de développement et une montre
+      # enregistrée. On pose une signature locale avec les droits voulus ; l'export signe
+      # ensuite pour de vrai avec le certificat de distribution géré par Apple.
+      - name: Poser les droits (notifications)
+        run: |
+          app="$RUNNER_TEMP/Talkie.xcarchive/Products/Applications/Talkie.app"
+          sign() {
+            cat > "$RUNNER_TEMP/droits.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>${TEAM_ID}.$2</string>
+            <key>com.apple.developer.team-identifier</key><string>${TEAM_ID}</string>
+            <key>aps-environment</key><string>production</string>$3
+          </dict></plist>
+          PLIST
+            codesign --force --sign - --timestamp=none --generate-entitlement-der \
+              --entitlements "$RUNNER_TEMP/droits.plist" "$1"
+          }
+          sign "$app/Watch/TalkieWatch.app" "$BUNDLE_ID.watchkitapp"
+          sign "$app" "$BUNDLE_ID" "<key>com.apple.developer.push-to-talk</key><true/>"
+          codesign --verify --deep --strict "$app"
+
+      - name: Signer pour l'App Store
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Talkie.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      # Sans ce droit, l'app s'installerait normalement mais ne sonnerait jamais.
+      - name: Vérifier que les notifications sont bien activées
+        run: |
+          cd "$RUNNER_TEMP" && unzip -q export/Talkie.ipa -d ipa
+          for app in ipa/Payload/Talkie.app ipa/Payload/Talkie.app/Watch/TalkieWatch.app; do
+            codesign -d --entitlements :- "$app" 2>/dev/null > droits-finaux.plist
+            value=$(/usr/libexec/PlistBuddy -c "Print :aps-environment" droits-finaux.plist || true)
+            echo "$app : aps-environment = $value"
+            [ "$value" = production ] || { echo "::error::Notifications absentes de $app"; exit 1; }
+          done
+          codesign -d --entitlements :- ipa/Payload/Talkie.app 2>/dev/null > droits-finaux.plist
+          /usr/libexec/PlistBuddy -c "Print :com.apple.developer.push-to-talk" droits-finaux.plist | grep -q true \
+            || { echo "::error::« Push to Talk » absent : coche-le pour $BUNDLE_ID (docs/PUBLIER.md, étape 4)"; exit 1; }
+
+      - name: Envoyer sur TestFlight
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          cp "$ASC_KEY_PATH" ~/.appstoreconnect/private_keys/
+          set -o pipefail
+          xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/export/Talkie.ipa" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee upload.log
+          ! grep -q "ERROR" upload.log
+          echo "### ✅ Envoyé. Disponible dans TestFlight d'ici 10 à 30 minutes." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: journaux
+          path: "*.log"
+          if-no-files-found: ignore
+
+      - name: Effacer la clé
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/private_keys" ~/.appstoreconnect/private_keys

@@ -1,0 +1,21 @@
+name: Réveil du serveur
+
+# Supabase met en pause un projet gratuit resté une semaine sans activité.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * *"
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - run: |
+          [ -n "$REF" ] || { echo "Serveur pas encore configuré."; exit 0; }
+          curl --fail --silent --show-error --max-time 30 --retry 5 --retry-all-errors \
+            "https://${REF}.supabase.co/functions/v1/talkie/health"

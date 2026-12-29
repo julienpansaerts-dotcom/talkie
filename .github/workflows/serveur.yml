@@ -1,0 +1,62 @@
+name: Serveur
+
+# Déploie la base et la fonction « talkie » sur Supabase.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["supabase/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serveur
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+      APNS_KEY_P8: ${{ secrets.APNS_KEY_P8 }}
+      APNS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      TALKIE_BUNDLE_ID: com.julienpansaerts.talkie
+      SUPABASE_YES: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Vérifier les secrets
+        id: config
+        run: |
+          missing=""
+          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF APNS_KEY_ID APNS_KEY_P8 APNS_TEAM_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -z "$missing" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then echo "::notice::Pas encore configuré, déploiement ignoré :$missing"
+          else echo "::error::Secrets manquants :$missing (voir docs/PUBLIER.md)"; exit 1; fi
+
+      - uses: supabase/setup-cli@v1
+        if: steps.config.outputs.ready
+        with:
+          version: 3.1.0
+
+      - name: Déployer
+        if: steps.config.outputs.ready
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
+          key=$(printf '%s' "$APNS_KEY_P8" | tr -d '\r\n')
+          supabase secrets set "APNS_KEY_ID=$APNS_KEY_ID" "APNS_TEAM_ID=$APNS_TEAM_ID" \
+            "APNS_KEY_P8=$key" "TALKIE_BUNDLE_ID=$TALKIE_BUNDLE_ID" --yes
+          supabase functions deploy talkie --use-api --yes
+
+      - name: Vérifier que le serveur répond
+        if: steps.config.outputs.ready
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 5 --retry-all-errors \
+            "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/talkie/health"

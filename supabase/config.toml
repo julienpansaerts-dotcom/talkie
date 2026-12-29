@@ -1,0 +1,6 @@
+project_id = "talkie"
+
+# L'app s'authentifie avec son propre jeton (en-tête x-talkie-token),
+# pas avec un compte Supabase.
+[functions.talkie]
+verify_jwt = false
