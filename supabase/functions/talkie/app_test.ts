@@ -121,7 +121,7 @@ test("app ouverte : pas de notification, sauf si elle ne réagit pas", async () 
   assertEquals(pushes.length, 1);
 });
 
-test("PushToTalk : l'iPhone parle, l'alerte ne vient qu'en secours", async () => {
+test("PushToTalk : l'iPhone parle, avec un second essai et une alerte en secours", async () => {
   const { a, b } = await friends();
   for (const [token, topic] of [["d1", "app.test"], ["d2", "app.test.watchkitapp"],
     ["d3", "app.test.voip-ptt"], ["d4", "app.test.voip-ptt"]]) {
@@ -140,7 +140,7 @@ test("PushToTalk : l'iPhone parle, l'alerte ne vient qu'en secours", async () =>
   assertEquals((await call("GET", "/messages", b.token)).json.messages[0].played, true);
   pushes.length = 0;
   await call("POST", "/messages", a.token, message(b.id));
-  assertEquals(sent(), [["d2", "d4"], ["d1"]]);
+  assertEquals(sent(), [["d2", "d4"], ["d1", "d4"]]);
   await call("DELETE", "/devices/talk", b.token);
   pushes.length = 0;
   await call("POST", "/messages", a.token, message(b.id));
@@ -202,6 +202,7 @@ test("entrées refusées", async () => {
     [call("POST", "/messages", a.token, message(b.id, { index: -1 })), "invalid_index"],
     [call("POST", "/messages", a.token, message(b.id, { audio: "A".repeat(80_001) })), "audio_too_long"],
     [call("DELETE", "/messages/1", a.token), "invalid_id"],
+    [call("POST", "/devices", a.token, { token: "a".repeat(2001), topic: "app.test" }), "invalid_token"],
     [call("GET", "/rien", a.token), "not_found"],
   ];
   for (const [response, code] of errors) assertEquals((await response).json.error, code);

@@ -34,7 +34,7 @@ targets:
         # Chiffrement fourni par le système d'Apple uniquement (CryptoKit, HTTPS).
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
-        UIBackgroundModes: [push-to-talk]
+        UIBackgroundModes: [push-to-talk, audio]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     entitlements:
       path: iOS/Talkie.entitlements

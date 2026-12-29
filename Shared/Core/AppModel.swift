@@ -67,6 +67,8 @@ final class AppModel {
     /// Prévient la montre et le trousseau.
     @ObservationIgnored var onIdentityChange: (Identity?) -> Void = { _ in }
     @ObservationIgnored var feedback: (Feedback) -> Void = { _ in }
+    /// Le serveur connaît (ou non) cet appareil. Sert au diagnostic.
+    @ObservationIgnored var onPushRegistered: (_ topic: String, _ error: Error?) -> Void = { _, _ in }
 
     @ObservationIgnored private let api: any TalkieAPI
     @ObservationIgnored private let voice: any VoiceDevice
@@ -158,8 +160,11 @@ final class AppModel {
                 guard identity?.token == token, pushRegistrations[topic]?.token == push.token else { return }
                 do {
                     try await api.registerDevice(pushToken: push.token, topic: topic, sandbox: push.sandbox, token: token)
+                    onPushRegistered(topic, nil)
                     return
-                } catch {}
+                } catch {
+                    onPushRegistered(topic, error)
+                }
             }
         }
     }
@@ -326,18 +331,33 @@ final class AppModel {
         Task { [api] in try? await api.deleteMessage(id: message.id, token: token) }
     }
 
+    enum PushOutcome: String {
+        case played = "message joué"
+        case alreadyHandled = "message déjà joué"
+        case busy = "app occupée"
+        case noAccount = "compte ou ami introuvable"
+        case noSpeaker = "haut-parleur refusé par le système"
+    }
+
     /// Message annoncé par PushToTalk, app fermée ou iPhone verrouillé. `speaker` attend
     /// que le système ouvre le haut-parleur ; faux s'il ne l'a pas fait.
-    func playFromPush(messageID: String, from friendID: String, speaker: () async -> Bool) async {
-        guard let token = identity?.token, activity == .idle, !handled.contains(messageID) else { return }
+    func playFromPush(messageID: String, from friendID: String, speaker: () async -> Bool) async -> PushOutcome {
+        // L'app a pu être figée en pleine lecture : on lui laisse le temps de finir.
+        for _ in 0..<80 where activity != .idle { try? await Task.sleep(for: .milliseconds(100)) }
+        guard !handled.contains(messageID) else { return .alreadyHandled }
+        guard activity == .idle else { return .busy }
+        guard let token = identity?.token else { return .noAccount }
         activity = .playing(friendID)
         defer { if activity == .playing(friendID) { backToIdle() } }
         if friend(friendID) == nil { await refresh() }
-        guard let friend = friend(friendID), await speaker(), handled.insert(messageID).inserted else { return }
+        guard let friend = friend(friendID) else { return .noAccount }
+        guard await speaker() else { return .noSpeaker }
+        guard handled.insert(messageID).inserted else { return .alreadyHandled }
         waiting.removeAll { $0.id == messageID }
         await listen(to: messageID, from: friend, systemSession: true)
         // Pas effacé : si personne n'était à côté de l'iPhone, on peut encore l'écouter sur la montre.
         try? await api.markPlayed(id: messageID, token: token)
+        return .played
     }
 
     /// Télécharge et joue en même temps : on entend le début pendant que l'autre parle encore.

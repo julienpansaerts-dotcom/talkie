@@ -22,16 +22,22 @@ actor VoiceEngine: VoiceDevice {
         await AVAudioApplication.requestRecordPermission()
     }
 
-    // MARK: Micro
-
-    func startRecording() throws -> AsyncStream<[Int16]> {
+    /// À appeler dès le lancement : PushToTalk n'ouvre le haut-parleur d'une app réveillée
+    /// en arrière-plan que si elle est déjà en mode « lecture et enregistrement ».
+    nonisolated static func prepareSession() throws {
         let session = AVAudioSession.sharedInstance()
         #if os(iOS)
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
         #else
         try session.setCategory(.playAndRecord, mode: .default)
         #endif
-        try session.setActive(true)
+    }
+
+    // MARK: Micro
+
+    func startRecording() throws -> AsyncStream<[Int16]> {
+        try Self.prepareSession()
+        try AVAudioSession.sharedInstance().setActive(true)
 
         let engine = AVAudioEngine()
         let hardware = engine.inputNode.outputFormat(forBus: 0)
@@ -89,7 +95,11 @@ actor VoiceEngine: VoiceDevice {
     func play(_ voice: AsyncStream<[Int16]>, systemSession: Bool) async throws {
         stopPlaying()
         if !systemSession {
+            #if os(iOS)
+            try Self.prepareSession() // ne jamais quitter ce mode, voir plus haut
+            #else
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            #endif
             try AVAudioSession.sharedInstance().setActive(true)
         }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(VoiceCodec.sampleRate), channels: 1) else {
