@@ -67,9 +67,11 @@ groupe externe.
 
 ## Premier réglage, sur chaque iPhone
 
-Dans Talkie, active **Écoute automatique** : la voix sortira toute seule de l'iPhone, même verrouillé. Apple exige
+À la première ouverture, réponds **Activer** à la question sur l'écoute automatique : la voix sortira toute seule de l'iPhone, même verrouillé. Apple exige
 que chacun l'active lui-même. L'iPhone affiche alors un indicateur Talkie, et une seule app de ce type peut être
 active à la fois.
+
+Ne ferme pas Talkie en la balayant vers le haut dans le sélecteur d'apps : iOS peut alors cesser de la réveiller.
 
 ## En cas de problème
 
@@ -77,5 +79,6 @@ active à la fois.
 |---|---|
 | Tout marche app ouverte, mais aucune notification | Supabase › *Edge Functions › talkie › Logs*, cherche `APNs`. `InvalidProviderToken` : mauvais `APNS_KEY_ID`, `APNS_KEY_P8` ou `APPLE_TEAM_ID`. |
 | `No signing certificate` / `Cloud signing permission` | La clé App Store Connect n'a pas le rôle **Admin**. |
+| La voix ne sort pas de l'iPhone verrouillé | Talkie › *Réglages › Diagnostic de l'écoute automatique*. Sans « message annoncé », la notification n'arrive pas ; « haut-parleur refusé » : iOS n'a pas ouvert le son. |
 | « Mode démo » à l'ouverture | L'app a été compilée sans `SUPABASE_PROJECT_REF`. |
 | La montre reste sur « Ouvre Talkie sur ton iPhone » | Ouvre l'app iPhone, montre à proximité, et attends quelques secondes. |

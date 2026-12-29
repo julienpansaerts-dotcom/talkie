@@ -4,6 +4,7 @@ import SwiftUI
 struct TalkieApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     private let model = Services.shared.model
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,9 @@ struct TalkieApp: App {
             }
             .noticeAlert(model)
             .followsScene(model)
+            .onChange(of: phase) { _, phase in
+                if phase == .active, !Services.shared.isDemo { AutoListen.shared.appBecameActive() }
+            }
         }
     }
 }

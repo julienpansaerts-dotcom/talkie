@@ -25,7 +25,9 @@ struct OnboardingView: View {
                 Button {
                     isWorking = true
                     Task {
-                        if await model.signUp(name: name, emoji: emoji) { await Services.shared.requestPermissions() }
+                        if await model.signUp(name: name, emoji: emoji) { await Services.shared.requestPermissions()
+                            if !Services.shared.isDemo { AutoListen.shared.appBecameActive() }
+                        }
                         isWorking = false
                     }
                 } label: {
@@ -65,7 +67,7 @@ struct FriendListView: View {
     @Bindable var model: AppModel
     @State private var isAdding = false
     @State private var isShowingSettings = false
-    private let autoListen = AutoListen.shared
+    @Bindable private var autoListen = AutoListen.shared
 
     var body: some View {
         NavigationStack {
@@ -115,6 +117,13 @@ struct FriendListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Ajouter", systemImage: "plus") { isAdding = true }
                 }
+            }
+            .alert("Entendre tes proches à tout moment ?", isPresented: $autoListen.isOffering) {
+                Button("Activer") { autoListen.set(true) }
+                Button("Non merci", role: .cancel) { autoListen.set(false) }
+            } message: {
+                Text("Leur voix sortira toute seule de cet iPhone, même verrouillé. "
+                    + "Tu peux changer d'avis avec « Écoute automatique ».")
             }
             .sheet(isPresented: $isAdding) { AddFriendView(model: model) }
             .sheet(isPresented: $isShowingSettings) { SettingsView(model: model) }
@@ -260,6 +269,9 @@ private struct SettingsView: View {
                     TextField("Prénom", text: $name)
                     AvatarPicker(selection: $emoji)
                 }
+                if !Services.shared.isDemo {
+                    NavigationLink("Diagnostic de l'écoute automatique") { JournalView() }
+                }
                 Section {
                     Button("Supprimer mon compte", role: .destructive) { isConfirmingDelete = true }
                 } footer: {
@@ -288,5 +300,20 @@ private struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+private struct JournalView: View {
+    private let autoListen = AutoListen.shared
+
+    var body: some View {
+        List {
+            LabeledContent("Écoute automatique", value: autoListen.isOn ? "Active" : "Inactive")
+            Section("Derniers événements") {
+                ForEach(Array(autoListen.journal.reversed().enumerated()), id: \.offset) { Text($1).font(.footnote) }
+            }
+        }
+        .navigationTitle("Diagnostic")
+        .toolbar { ShareLink(item: autoListen.journal.joined(separator: "\n")) }
     }
 }

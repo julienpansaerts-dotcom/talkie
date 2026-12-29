@@ -202,10 +202,10 @@ export function createApp({ sql, push, background, topics, delays = { listening:
     const phone = devices.filter((d) => d.topic === topics[0]);
     const watch = devices.filter((d) => !isTalk(d) && d.topic !== topics[0]);
     if (!talk.length) return await deliver([...watch, ...phone], push);
-    // L'iPhone parle tout seul ; l'alerte classique ne sert que s'il n'a pas réagi.
+    // L'iPhone parle tout seul. S'il n'a pas réagi : second essai, et alerte classique.
     await deliver([...talk, ...watch], push);
     await sleep(delays.talk);
-    if (await waitsToBeHeard()) await deliver(phone, push);
+    if (await waitsToBeHeard()) await deliver([...talk, ...phone], push);
   }
 
   /** Attente longue : la réponse part dès que `read` trouve quelque chose. */
@@ -292,7 +292,7 @@ export function createApp({ sql, push, background, topics, delays = { listening:
         await sql`delete from talkie_users where id = ${me.id}`;
         return { ok: true };
       case "POST /devices": {
-        const token = text(body.token, "token", 200).toLowerCase();
+        const token = text(body.token, "token", 2000).toLowerCase(); // longueur variable, dit Apple
         const topic = text(body.topic, "topic", 200);
         if (!/^[0-9a-f]+$/.test(token)) fail(400, "invalid_token");
         if (!topics.includes(topic)) fail(400, "invalid_topic");
