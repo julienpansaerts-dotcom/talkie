@@ -6,7 +6,8 @@ on:
   schedule:
     - cron: "41 5 * * *"
 
-permissions: {}
+permissions:
+  actions: write
 
 jobs:
   ping:
@@ -15,6 +16,14 @@ jobs:
     env:
       REF: ${{ secrets.SUPABASE_PROJECT_REF }}
     steps:
+      # Dépôt public : GitHub coupe les tâches planifiées après 60 jours sans activité.
+      # Les réactiver remet ce compteur à zéro.
+      - run: |
+          for workflow in reveil.yml testflight.yml; do
+            gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: |
           [ -n "$REF" ] || { echo "Serveur pas encore configuré."; exit 0; }
           curl --fail --silent --show-error --max-time 30 --retry 5 --retry-all-errors \

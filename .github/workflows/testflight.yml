@@ -128,13 +128,6 @@ jobs:
           ! grep -q "ERROR" upload.log
           echo "### ✅ Envoyé. Disponible dans TestFlight d'ici 10 à 30 minutes." >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v5
-        if: failure()
-        with:
-          name: journaux
-          path: "*.log"
-          if-no-files-found: ignore
-
       - name: Effacer la clé
         if: always()
         run: rm -rf "$RUNNER_TEMP/private_keys" ~/.appstoreconnect/private_keys

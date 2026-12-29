@@ -47,7 +47,7 @@ Un secret GitHub ne peut pas être relu : il faut repartir des valeurs d'origine
    vérifie que **Push to Talk** est coché, sinon coche-le et enregistre.
 4. [App Store Connect](https://appstoreconnect.apple.com/apps) › **+** › *Nouvelle app* : plateforme iOS,
    langue français, identifiant `com.julienpansaerts.talkie`, SKU `talkie`. Le nom doit être unique sur
-   l'App Store : « Talkie » seul est sûrement pris, essaie par exemple « Talkie des Pansaerts ».
+   l'App Store : « Talkie » seul est sûrement pris, essaie par exemple « Talkie Famille ».
    L'icône affichera toujours « Talkie ».
 5. Relance **TestFlight**. Le build apparaît 10 à 30 minutes après.
 
