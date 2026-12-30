@@ -143,6 +143,9 @@ extension Services: UNUserNotificationCenterDelegate {
     }
 
     private func open(_ friendID: String) async {
+        #if os(watchOS)
+        Standby.shared.beginConversation()
+        #endif
         if model.friend(friendID) == nil { await model.refresh() }
         if model.friend(friendID)?.status == .friend { model.openFriendID = friendID }
     }

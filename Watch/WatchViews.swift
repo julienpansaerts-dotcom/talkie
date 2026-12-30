@@ -42,6 +42,7 @@ struct WatchOnboarding: View {
 struct WatchFriendList: View {
     @Bindable var model: AppModel
     @State private var isAdding = false
+    private let standby = Standby.shared
 
     var body: some View {
         NavigationStack {
@@ -51,6 +52,22 @@ struct WatchFriendList: View {
                         get: { me.available },
                         set: { value in Task { await model.update(available: value) } }
                     ))
+                    .tint(.accentColor)
+                    Toggle(isOn: Binding(get: { standby.isWanted }, set: { standby.set($0) })) {
+                        VStack(alignment: .leading) {
+                            Text("Rester à l'écoute")
+                            Group {
+                                if standby.end != nil, !standby.isWanted {
+                                    Text("Conversation en cours")
+                                } else if let end = standby.end {
+                                    Text("Jusqu'à \(end, style: .time)")
+                                } else {
+                                    Text(standby.isWanted ? "En pause" : "1 h, poignet baissé")
+                                }
+                            }
+                            .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     .tint(.accentColor)
                 }
                 if model.isOffline { Label("Pas de connexion", systemImage: "wifi.slash").foregroundStyle(.orange) }
@@ -64,11 +81,25 @@ struct WatchFriendList: View {
                         }
                 }
                 Button("Ajouter un ami", systemImage: "plus") { isAdding = true }
+                NavigationLink("Diagnostic") { WatchJournal() }
             }
             .navigationTitle("Talkie")
             .navigationDestination(item: $model.openFriendID) { WatchTalkView(model: model, friendID: $0) }
             .sheet(isPresented: $isAdding) { WatchAddFriend(model: model) }
         }
+    }
+}
+
+private struct WatchJournal: View {
+    private let standby = Standby.shared
+
+    var body: some View {
+        List {
+            if standby.journal.isEmpty { Text("Rien pour l'instant").foregroundStyle(.secondary) }
+            ForEach(Array(standby.journal.reversed().enumerated()), id: \.offset) { Text($1).font(.footnote) }
+            ShareLink(item: standby.journal.joined(separator: "\n"))
+        }
+        .navigationTitle("Diagnostic")
     }
 }
 

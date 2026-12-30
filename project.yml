@@ -100,6 +100,9 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.julienpansaerts.talkie
         WKRunsIndependentlyOfCompanionApp: true
+        # « Rester à l'écoute » : une heure de session prolongée, voir Watch/Standby.swift.
+        WKBackgroundModes: [physical-therapy]
+        UIBackgroundModes: [audio]
     entitlements:
       path: Watch/TalkieWatch.entitlements
       properties:

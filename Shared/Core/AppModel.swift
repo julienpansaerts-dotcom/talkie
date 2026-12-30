@@ -73,13 +73,20 @@ final class AppModel {
     /// Prévient la montre et le trousseau.
     @ObservationIgnored var onIdentityChange: (Identity?) -> Void = { _ in }
     @ObservationIgnored var feedback: (Feedback) -> Void = { _ in }
+    /// Message reçu app hors écran : joué, ou refusé par le haut-parleur. Sert au diagnostic.
+    @ObservationIgnored var onStandbyMessage: (_ error: Error?) -> Void = { _ in }
     /// Le serveur connaît (ou non) cet appareil. Sert au diagnostic.
     @ObservationIgnored var onPushRegistered: (_ topic: String, _ error: Error?) -> Void = { _, _ in }
 
     @ObservationIgnored private let api: any TalkieAPI
     @ObservationIgnored private let voice: any VoiceDevice
     @ObservationIgnored private var cursor = 0
+    /// L'app écoute : elle est à l'écran, ou la montre reste à l'écoute poignet baissé.
     @ObservationIgnored private var isActive = false
+    @ObservationIgnored private var isOnScreen = false
+    @ObservationIgnored private var isStandby = false
+    /// Messages que le haut-parleur a refusés : on réessaie quand l'app revient à l'écran.
+    @ObservationIgnored private var refused: Set<String> = []
     @ObservationIgnored private var isPressed = false
     @ObservationIgnored private var loops: [Task<Void, Never>] = []
     @ObservationIgnored private var playTask: Task<Void, Never>?
@@ -262,6 +269,22 @@ final class AppModel {
 
     /// L'app est à l'écran (ou non).
     func setActive(_ active: Bool) {
+        let returns = active && !isOnScreen && isActive
+        isOnScreen = active
+        if active { refused = [] } else { pressEnded() }
+        updateListening()
+        if returns { Task { await refresh() } }
+        playWaiting()
+    }
+
+    /// La montre reste (ou non) à l'écoute poignet baissé.
+    func setStandby(_ standby: Bool) {
+        isStandby = standby
+        updateListening()
+    }
+
+    private func updateListening() {
+        let active = isOnScreen || isStandby
         guard active != isActive else { return }
         isActive = active
         if active {
@@ -269,7 +292,6 @@ final class AppModel {
             playWaiting()
         } else {
             stopLoops()
-            pressEnded()
         }
     }
 
@@ -279,7 +301,8 @@ final class AppModel {
             Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.refresh()
-                    try? await Task.sleep(for: .seconds(10))
+                    // Poignet baissé, personne ne regarde la liste : on ménage la batterie.
+                    try? await Task.sleep(for: .seconds(self?.isOnScreen == false ? 60 : 10))
                 }
             },
             Task { [weak self] in
@@ -326,7 +349,7 @@ final class AppModel {
     }
 
     private var nextToPlay: InboxMessage? {
-        waiting.first { ($0.age < Self.autoplayAge && !$0.played) || $0.from == openFriendID }
+        waiting.first { !refused.contains($0.id) && (($0.age < Self.autoplayAge && !$0.played) || $0.from == openFriendID) }
     }
 
     private func play(_ message: InboxMessage) async {
@@ -338,15 +361,24 @@ final class AppModel {
             activity = .idle
             return
         }
+        let wasOnScreen = isOnScreen
+        var failure: Error?
         if friend(message.from) == nil { await refresh() }
         if let friend = friend(message.from) {
             if openFriendID == nil { openFriendID = friend.id } // pour répondre aussitôt
             if activity == .playing(friend.id) {
                 feedback(.incoming)
-                await listen(to: message.id, from: friend, systemSession: false)
+                failure = await listen(to: message.id, from: friend, systemSession: false)
+                if !wasOnScreen { onStandbyMessage(failure) }
             }
         }
         if activity == .playing(message.from) { activity = .idle }
+        if failure != nil { // rien n'a été entendu : on garde le message
+            handled.remove(message.id)
+            refused.insert(message.id)
+            waiting.append(message)
+            return
+        }
         Task { [api] in try? await api.deleteMessage(id: message.id, token: token) }
     }
 
@@ -380,7 +412,9 @@ final class AppModel {
     }
 
     /// Télécharge et joue en même temps : on entend le début pendant que l'autre parle encore.
-    private func listen(to id: String, from friend: Friend, systemSession: Bool) async {
+    /// Renvoie l'erreur du haut-parleur, s'il n'a pas pu s'ouvrir.
+    @discardableResult
+    private func listen(to id: String, from friend: Friend, systemSession: Bool) async -> Error? {
         let (stream, continuation) = AsyncStream.makeStream(of: [Int16].self)
         let download = Task {
             let complete = await receive(id, from: friend) { continuation.yield($0) }
@@ -390,11 +424,14 @@ final class AppModel {
         do {
             try await voice.play(stream, systemSession: systemSession)
         } catch {
+            download.cancel()
             notice = "Le haut-parleur n'est pas disponible."
+            return error
         }
         // Interrompu pour répondre : inutile de télécharger la suite.
         if activity != .playing(friend.id) { download.cancel() }
         if await !download.value, lastHeard[friend.id] == nil { notice = "Message de \(friend.name) interrompu." }
+        return nil
     }
 
     private func receive(_ id: String, from friend: Friend, yield: ([Int16]) -> Void) async -> Bool {
