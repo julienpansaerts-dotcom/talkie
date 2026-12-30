@@ -5,7 +5,8 @@ protocol TalkieAPI: Sendable {
     func state(token: String) async throws -> TalkieState
     func update(name: String?, emoji: String?, available: Bool?, token: String) async throws
     func deleteAccount(token: String) async throws
-    func registerDevice(pushToken: String, topic: String, sandbox: Bool, token: String) async throws
+    /// `voice` : l'appareil veut la voix elle-même comme son de notification.
+    func registerDevice(pushToken: String, topic: String, sandbox: Bool, voice: Bool, token: String) async throws
     func invite(code: String, token: String) async throws -> TalkieState
     func accept(friendID: String, token: String) async throws -> TalkieState
     func remove(friendID: String, token: String) async throws -> TalkieState
@@ -77,10 +78,10 @@ struct LiveAPI: TalkieAPI {
         let _: Empty = try await call("DELETE", "me", token: token)
     }
 
-    func registerDevice(pushToken: String, topic: String, sandbox: Bool, token: String) async throws {
-        struct Body: Encodable { var token, topic: String; var sandbox: Bool }
+    func registerDevice(pushToken: String, topic: String, sandbox: Bool, voice: Bool, token: String) async throws {
+        struct Body: Encodable { var token, topic: String; var sandbox, voice: Bool }
         let _: Empty = try await call("POST", "devices", token: token,
-                                      body: Body(token: pushToken, topic: topic, sandbox: sandbox))
+                                      body: Body(token: pushToken, topic: topic, sandbox: sandbox, voice: voice))
     }
 
     func invite(code: String, token: String) async throws -> TalkieState {

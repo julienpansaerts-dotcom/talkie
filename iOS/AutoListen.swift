@@ -3,15 +3,44 @@ import Observation
 import PushToTalk
 import UIKit
 
-/// Écoute automatique : la voix sort de l'iPhone toute seule, même verrouillé ou app fermée.
+/// Ce que fait l'iPhone quand quelqu'un parle et que Talkie n'est pas à l'écran.
+enum ListenMode: String, CaseIterable, Identifiable {
+    case live, voice, simple
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .live: "En direct"
+        case .voice: "Voix dans la notification"
+        case .simple: "Notification simple"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .live: "La voix sort toute seule, presque en même temps. Une icône Talkie reste affichée en haut de l'écran."
+        case .voice: "La voix sort une fois que ton proche a fini, 29 secondes au maximum. Pas d'icône. "
+            + "Rien ne sort en silencieux, ni sans doute iPhone verrouillé avec la montre au poignet."
+        case .simple: "Une notification classique : tu la touches pour écouter. Pas d'icône."
+        }
+    }
+}
+
+/// Écoute en direct : la voix sort de l'iPhone toute seule, même verrouillé ou app fermée.
 /// C'est le système PushToTalk d'Apple, qui n'existe que sur iPhone et iPad.
 @MainActor
 @Observable
 final class AutoListen: NSObject {
     static let shared = AutoListen()
 
+    /// L'écoute en direct est réellement active.
     private(set) var isOn = false
-    /// Propose l'écoute automatique une fois, tant que la personne n'a pas choisi.
+    /// Ce que la personne a choisi ; `nil` tant qu'on ne lui a pas demandé.
+    private(set) var mode: ListenMode? = AutoListen.savedMode {
+        didSet { UserDefaults.standard.set(mode?.rawValue, forKey: "listenMode") }
+    }
+    /// Propose les trois modes une fois, tant que la personne n'a pas choisi.
     var isOffering = false
     /// Les derniers événements, pour comprendre un message qui n'est pas sorti.
     private(set) var journal = UserDefaults.standard.stringArray(forKey: "journal") ?? []
@@ -28,15 +57,16 @@ final class AutoListen: NSObject {
         var name: String
     }
 
-    /// Ce que la personne a choisi ; `nil` tant qu'on ne lui a pas demandé.
-    private var choice: Bool? {
-        get { UserDefaults.standard.object(forKey: "autoListen") as? Bool }
-        set { UserDefaults.standard.set(newValue, forKey: "autoListen") }
+    private static var savedMode: ListenMode? {
+        if let saved = UserDefaults.standard.string(forKey: "listenMode") { return ListenMode(rawValue: saved) }
+        // Les premières versions n'avaient qu'un interrupteur.
+        return (UserDefaults.standard.object(forKey: "autoListen") as? Bool).map { $0 ? .live : .simple }
     }
 
     nonisolated private static let channel = UUID(uuidString: "7A1C1E00-7A1C-4E1E-9A1C-0E7A1C1E0001")!
     nonisolated private static var descriptor: PTChannelDescriptor { PTChannelDescriptor(name: "Talkie", image: nil) }
-    private static var topic: String { "\(Bundle.main.bundleIdentifier ?? "").voip-ptt" }
+    private static var alertTopic: String { Bundle.main.bundleIdentifier ?? "" }
+    private static var topic: String { "\(alertTopic).voip-ptt" }
 
     /// Dès le lancement : c'est aussi ainsi que le système réveille l'app pour un message.
     func start() async {
@@ -58,23 +88,27 @@ final class AutoListen: NSObject {
 
     /// Rétablit l'écoute si le système l'a coupée ; Apple ne le permet qu'app ouverte.
     func appBecameActive() {
+        AppGroup.deleteSounds(olderThan: 60)
         guard let manager, model.identity != nil else { return }
         isOn = manager.activeChannelUUID != nil
         guard !isOn else { return }
-        switch choice {
-        case true?: manager.requestJoinChannel(channelUUID: Self.channel, descriptor: Self.descriptor)
+        switch mode {
+        case .live?: manager.requestJoinChannel(channelUUID: Self.channel, descriptor: Self.descriptor)
         case nil: isOffering = true
-        case false?: break
+        case .voice?, .simple?: break
         }
     }
 
-    func set(_ on: Bool) {
-        choice = on
+    func set(_ mode: ListenMode) {
+        self.mode = mode
+        note("choix : \(mode.title)")
+        model.setVoiceNotifications(mode == .voice, topic: Self.alertTopic)
         guard let manager else {
-            if on { model.notice = "L'écoute automatique n'est pas disponible sur cet iPhone." }
+            if mode == .live { model.notice = "L'écoute automatique n'est pas disponible sur cet iPhone." }
             return
         }
-        if on {
+        if mode == .live {
+            guard manager.activeChannelUUID == nil else { return }
             manager.requestJoinChannel(channelUUID: Self.channel, descriptor: Self.descriptor)
         } else if manager.activeChannelUUID != nil {
             manager.leaveChannel(channelUUID: Self.channel)
@@ -82,6 +116,11 @@ final class AutoListen: NSObject {
     }
 
     private func joined() async {
+        // Le choix a pu changer pendant l'activation.
+        guard mode == .live else {
+            manager?.leaveChannel(channelUUID: Self.channel)
+            return
+        }
         isOn = true
         note("écoute activée")
         // On répond avec le bouton de l'app, pas depuis l'écran verrouillé.
@@ -91,7 +130,7 @@ final class AutoListen: NSObject {
     private func left(_ reason: PTChannelLeaveReason) async {
         isOn = false
         note("écoute coupée (raison \(reason.rawValue))")
-        if reason == .userRequest { choice = false } // coupée depuis l'écran verrouillé
+        if reason == .userRequest, mode == .live { mode = .simple } // coupée depuis l'écran verrouillé
         await model.forgetTalkToken(topic: Self.topic)
     }
 
@@ -170,6 +209,7 @@ extension AutoListen: PTChannelManagerDelegate, PTChannelRestorationDelegate {
                                     error: any Error) {
         Task { @MainActor in
             isOn = false
+            guard mode == .live else { return }
             note("activation refusée : \(error.localizedDescription)")
             model.notice = "Impossible d'activer l'écoute automatique. Une autre app l'utilise peut-être déjà."
         }

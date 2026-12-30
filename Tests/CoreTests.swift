@@ -1,4 +1,5 @@
 @testable import Talkie
+import AVFAudio
 import XCTest
 
 final class CoreTests: XCTestCase {
@@ -30,6 +31,17 @@ final class CoreTests: XCTestCase {
         XCTAssertLessThan(worst, 1500)
         XCTAssertEqual(VoiceCodec.decode(Data([1, 2, 3])), [])
         XCTAssertEqual(VoiceCodec.decode(Data(repeating: 255, count: 20)), [])
+    }
+
+    func testNotificationSoundIsAValidWav() throws {
+        let wav = VoiceNote(samples: [0, 1, -2, 300], isCut: false).wav
+        XCTAssertEqual(wav.count, 52)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).wav")
+        try wav.write(to: file)
+        let audio = try AVAudioFile(forReading: file)
+        XCTAssertEqual(audio.length, 4)
+        XCTAssertEqual(audio.fileFormat.sampleRate, 16_000)
+        XCTAssertEqual(audio.fileFormat.channelCount, 1)
     }
 
     func testDecodesServerState() throws {

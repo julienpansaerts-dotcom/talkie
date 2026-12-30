@@ -22,6 +22,7 @@ targets:
     sources: [iOS, Shared]
     dependencies:
       - target: TalkieWatch
+      - target: TalkieVoice
     info:
       path: iOS/Info.plist
       properties:
@@ -41,10 +42,47 @@ targets:
       properties:
         aps-environment: development
         com.apple.developer.push-to-talk: true
+        com.apple.security.application-groups: [group.com.julienpansaerts.talkie]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.julienpansaerts.talkie
         TARGETED_DEVICE_FAMILY: "1"
+  # Tourne app fermée, pour faire de la voix le son de la notification.
+  TalkieVoice:
+    type: app-extension
+    platform: iOS
+    sources:
+      - VoiceNotification
+      - Shared/PrivacyInfo.xcprivacy
+      - Shared/Core/Models.swift
+      - Shared/Core/TalkieAPI.swift
+      - Shared/Core/VoiceCodec.swift
+      - Shared/Core/VoiceCrypto.swift
+      - Shared/Core/VoiceNote.swift
+      - Shared/Platform/AppGroup.swift
+      - Shared/Platform/IdentityKeychain.swift
+    info:
+      path: VoiceNotification/Info.plist
+      properties:
+        CFBundleDisplayName: Talkie
+        CFBundleDevelopmentRegion: fr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        TalkieAPIHost: $(TALKIE_API_HOST)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    entitlements:
+      path: VoiceNotification/TalkieVoice.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.julienpansaerts.talkie]
+        # Le trousseau de l'app : le compte et la clé qui déchiffre la voix.
+        keychain-access-groups: [$(AppIdentifierPrefix)com.julienpansaerts.talkie]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.julienpansaerts.talkie.voix
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
   TalkieWatch:
     type: application
     platform: watchOS

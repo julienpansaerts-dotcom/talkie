@@ -76,14 +76,18 @@ jobs:
           <plist version="1.0"><dict>
             <key>application-identifier</key><string>${TEAM_ID}.$2</string>
             <key>com.apple.developer.team-identifier</key><string>${TEAM_ID}</string>
-            <key>aps-environment</key><string>production</string>$3
+            $3
           </dict></plist>
           PLIST
             codesign --force --sign - --timestamp=none --generate-entitlement-der \
               --entitlements "$RUNNER_TEMP/droits.plist" "$1"
           }
-          sign "$app/Watch/TalkieWatch.app" "$BUNDLE_ID.watchkitapp"
-          sign "$app" "$BUNDLE_ID" "<key>com.apple.developer.push-to-talk</key><true/>"
+          push="<key>aps-environment</key><string>production</string>"
+          group="<key>com.apple.security.application-groups</key><array><string>group.${BUNDLE_ID}</string></array>"
+          sign "$app/Watch/TalkieWatch.app" "$BUNDLE_ID.watchkitapp" "$push"
+          sign "$app/PlugIns/TalkieVoice.appex" "$BUNDLE_ID.voix" \
+            "$group<key>keychain-access-groups</key><array><string>${TEAM_ID}.${BUNDLE_ID}</string></array>"
+          sign "$app" "$BUNDLE_ID" "$push$group<key>com.apple.developer.push-to-talk</key><true/>"
           codesign --verify --deep --strict "$app"
 
       - name: Signer pour l'App Store
@@ -102,7 +106,13 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Talkie.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
             -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > export.log 2>&1 && ok=1 || ok=0
+          grep -E "error:|EXPORT" export.log | sort -u | head -20
+          if [ $ok = 0 ]; then
+            ! grep -qiE "app group|application-groups" export.log || echo "::error::Rattache le groupe group.${BUNDLE_ID} à ${BUNDLE_ID} et à ${BUNDLE_ID}.voix (docs/PUBLIER.md, étape 4), puis relance."
+            exit 1
+          fi
 
       # Sans ce droit, l'app s'installerait normalement mais ne sonnerait jamais.
       - name: Vérifier que les notifications sont bien activées
@@ -117,6 +127,14 @@ jobs:
           codesign -d --entitlements :- ipa/Payload/Talkie.app 2>/dev/null > droits-finaux.plist
           /usr/libexec/PlistBuddy -c "Print :com.apple.developer.push-to-talk" droits-finaux.plist | grep -q true \
             || { echo "::error::« Push to Talk » absent : coche-le pour $BUNDLE_ID (docs/PUBLIER.md, étape 4)"; exit 1; }
+          # Sans ces droits, la notification sonnerait normalement, sans la voix.
+          for app in ipa/Payload/Talkie.app ipa/Payload/Talkie.app/PlugIns/TalkieVoice.appex; do
+            codesign -d --entitlements :- "$app" 2>/dev/null > droits-finaux.plist
+            /usr/libexec/PlistBuddy -c "Print :com.apple.security.application-groups" droits-finaux.plist | grep -q "group.$BUNDLE_ID" \
+              || { echo "::error::Groupe group.$BUNDLE_ID absent de $app (docs/PUBLIER.md, étape 4)"; exit 1; }
+          done
+          /usr/libexec/PlistBuddy -c "Print :keychain-access-groups" droits-finaux.plist | grep -q "$TEAM_ID.$BUNDLE_ID" \
+            || { echo "::error::Le module de notification ne peut pas lire le compte"; exit 1; }
 
       - name: Envoyer sur TestFlight
         run: |

@@ -41,6 +41,12 @@ final class AppModel {
         var samples: [Int16]
     }
 
+    private struct PushRegistration: Equatable {
+        var token: String
+        var sandbox: Bool
+        var voice: Bool
+    }
+
     static let maxDuration: TimeInterval = 60
     /// Rien ne part avant : un appui accidentel ne dérange personne.
     static let minDuration: TimeInterval = 0.4
@@ -78,7 +84,8 @@ final class AppModel {
     @ObservationIgnored private var loops: [Task<Void, Never>] = []
     @ObservationIgnored private var playTask: Task<Void, Never>?
     @ObservationIgnored private var limitTask: Task<Void, Never>?
-    @ObservationIgnored private var pushRegistrations: [String: (token: String, sandbox: Bool)] = [:]
+    @ObservationIgnored private var pushRegistrations: [String: PushRegistration] = [:]
+    @ObservationIgnored private var registerTasks: [String: Task<Void, Never>] = [:]
     /// Messages déjà pris en charge par cet appareil.
     @ObservationIgnored private var handled: Set<String> = []
 
@@ -140,8 +147,15 @@ final class AppModel {
         if !done { me = before }
     }
 
-    func pushToken(_ token: String, topic: String, sandbox: Bool) {
-        pushRegistrations[topic] = (token, sandbox)
+    func pushToken(_ token: String, topic: String, sandbox: Bool, voice: Bool) {
+        pushRegistrations[topic] = PushRegistration(token: token, sandbox: sandbox, voice: voice)
+        registerPush(topic)
+    }
+
+    /// Demande (ou non) la voix elle-même comme son de notification.
+    func setVoiceNotifications(_ voice: Bool, topic: String) {
+        guard let push = pushRegistrations[topic], push.voice != voice else { return }
+        pushRegistrations[topic]?.voice = voice
         registerPush(topic)
     }
 
@@ -154,12 +168,17 @@ final class AppModel {
 
     private func registerPush(_ topic: String) {
         guard let push = pushRegistrations[topic], let token = identity?.token else { return }
-        Task {
+        // L'un après l'autre : le dernier choix doit être le dernier reçu par le serveur.
+        let previous = registerTasks[topic]
+        previous?.cancel()
+        registerTasks[topic] = Task {
+            await previous?.value
             for delay in [0, 5, 30] {
                 try? await Task.sleep(for: .seconds(delay))
-                guard identity?.token == token, pushRegistrations[topic]?.token == push.token else { return }
+                guard identity?.token == token, pushRegistrations[topic] == push else { return }
                 do {
-                    try await api.registerDevice(pushToken: push.token, topic: topic, sandbox: push.sandbox, token: token)
+                    try await api.registerDevice(pushToken: push.token, topic: topic, sandbox: push.sandbox,
+                                                 voice: push.voice, token: token)
                     onPushRegistered(topic, nil)
                     return
                 } catch {
