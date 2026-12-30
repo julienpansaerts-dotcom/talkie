@@ -82,11 +82,12 @@ struct FriendListView: View {
                     }
                     .tint(.accentColor)
                     if !Services.shared.isDemo {
-                        Toggle(isOn: Binding(get: { autoListen.isOn }, set: { autoListen.set($0) })) {
-                            Text("Écoute automatique").font(.headline)
-                            Text("La voix sort toute seule de cet iPhone, même verrouillé")
+                        NavigationLink { ListenModeView() } label: {
+                            VStack(alignment: .leading) {
+                                Text("Quand Talkie est fermé").font(.headline)
+                                Text(autoListen.mode?.title ?? "À choisir").font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
-                        .tint(.accentColor)
                     }
                 }
                 if model.isOffline { Label("Pas de connexion", systemImage: "wifi.slash").foregroundStyle(.orange) }
@@ -119,11 +120,13 @@ struct FriendListView: View {
                 }
             }
             .alert("Entendre tes proches à tout moment ?", isPresented: $autoListen.isOffering) {
-                Button("Activer") { autoListen.set(true) }
-                Button("Non merci", role: .cancel) { autoListen.set(false) }
+                ForEach(ListenMode.allCases) { mode in
+                    Button(mode.title) { autoListen.set(mode) }
+                }
             } message: {
-                Text("Leur voix sortira toute seule de cet iPhone, même verrouillé. "
-                    + "Tu peux changer d'avis avec « Écoute automatique ».")
+                Text("« En direct » : leur voix sort tout de suite, mais une icône reste affichée en haut de l'écran. "
+                    + "« Voix dans la notification » : elle sort quand ils ont fini, sans icône. "
+                    + "Tu peux changer d'avis avec « Quand Talkie est fermé ».")
             }
             .sheet(isPresented: $isAdding) { AddFriendView(model: model) }
             .sheet(isPresented: $isShowingSettings) { SettingsView(model: model) }
@@ -270,7 +273,7 @@ private struct SettingsView: View {
                     AvatarPicker(selection: $emoji)
                 }
                 if !Services.shared.isDemo {
-                    NavigationLink("Diagnostic de l'écoute automatique") { JournalView() }
+                    NavigationLink("Diagnostic de l'écoute") { JournalView() }
                 }
                 Section {
                     Button("Supprimer mon compte", role: .destructive) { isConfirmingDelete = true }
@@ -295,7 +298,7 @@ private struct SettingsView: View {
                                 isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 Button("Supprimer", role: .destructive) {
                     dismiss()
-                    AutoListen.shared.set(false)
+                    AutoListen.shared.set(.simple)
                     Task { await model.deleteAccount() }
                 }
             }
@@ -303,17 +306,58 @@ private struct SettingsView: View {
     }
 }
 
-private struct JournalView: View {
+private struct ListenModeView: View {
     private let autoListen = AutoListen.shared
 
     var body: some View {
         List {
-            LabeledContent("Écoute automatique", value: autoListen.isOn ? "Active" : "Inactive")
-            Section("Derniers événements") {
-                ForEach(Array(autoListen.journal.reversed().enumerated()), id: \.offset) { Text($1).font(.footnote) }
+            Section {
+                ForEach(ListenMode.allCases) { mode in
+                    Button { autoListen.set(mode) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(mode.title).font(.headline)
+                                Text(mode.explanation).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
+                                .opacity(autoListen.mode == mode ? 1 : 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(autoListen.mode == mode ? .isSelected : [])
+                }
+            } footer: {
+                Text("Quand Talkie est ouvert, la voix sort toujours en direct.")
             }
         }
+        .navigationTitle("Quand Talkie est fermé")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct JournalView: View {
+    private let autoListen = AutoListen.shared
+    private let notifications = AppGroup.journal
+
+    var body: some View {
+        List {
+            LabeledContent("Mode choisi", value: autoListen.mode?.title ?? "Aucun")
+            LabeledContent("Écoute en direct", value: autoListen.isOn ? "Active" : "Inactive")
+            section("App et direct", autoListen.journal)
+            section("Voix dans la notification", notifications)
+        }
         .navigationTitle("Diagnostic")
-        .toolbar { ShareLink(item: autoListen.journal.joined(separator: "\n")) }
+        .toolbar {
+            ShareLink(item: (["Mode : \(autoListen.mode?.title ?? "aucun")"] + autoListen.journal
+                + ["— Voix dans la notification —"] + notifications).joined(separator: "\n"))
+        }
+    }
+
+    private func section(_ title: String, _ events: [String]) -> some View {
+        Section(title) {
+            ForEach(Array(events.reversed().enumerated()), id: \.offset) { Text($1).font(.footnote) }
+        }
     }
 }

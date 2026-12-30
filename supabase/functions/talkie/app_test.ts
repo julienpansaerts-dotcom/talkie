@@ -147,6 +147,35 @@ test("PushToTalk : l'iPhone parle, avec un second essai et une alerte en secours
   assertEquals(sent(), [["d1", "d2"]]);
 });
 
+test("voix dans la notification : l'iPhone est prévenu une fois le message complet", async () => {
+  const { a, b } = await friends();
+  await call("POST", "/devices", b.token, { token: "e1", topic: "app.test", voice: true });
+  await call("POST", "/devices", b.token, { token: "e2", topic: "app.test.watchkitapp" });
+  const sent = () => pushes.map((p) => [p.devices.map((d) => d.token).join(), p.push.voice === true]);
+  pushes.length = 0;
+  const m = message(b.id, { last: false });
+  await call("POST", "/messages", a.token, m);
+  assertEquals(sent(), [["e2", false]]);
+  const end = { ...m, index: 1, last: true };
+  await call("POST", "/messages", a.token, end);
+  await call("POST", "/messages", a.token, end); // renvoi
+  assertEquals(sent(), [["e2", false], ["e1", true]]);
+  assertEquals(pushes[1].push.messageId, m.id);
+  // Déjà écouté ailleurs : la voix ne ressort pas.
+  pushes.length = 0;
+  const heard = message(b.id, { last: false });
+  await call("POST", "/messages", a.token, heard);
+  await call("GET", `/messages/${heard.id}?after=-1`, b.token);
+  await call("POST", "/messages", a.token, { ...heard, index: 1, last: true });
+  assertEquals(sent(), [["e2", false]]);
+  // Retour à la notification simple.
+  await call("POST", "/devices", b.token, { token: "e1", topic: "app.test" });
+  pushes.length = 0;
+  await call("POST", "/messages", a.token, message(b.id));
+  assertEquals(pushes.map((p) => p.devices.length), [2]);
+  assertEquals(pushes[0].push.voice, undefined);
+});
+
 test("indisponible : pas de message ni de notification", async () => {
   const { a, b } = await friends();
   await call("POST", "/devices", b.token, { token: "ef56", topic: "app.test" });

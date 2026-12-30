@@ -65,7 +65,7 @@ export function createApp({ sql, push, background, topics, delays = { listening:
 
   async function notify(userId: string, message: Push) {
     const devices = await sql<Device[]>`
-      select d.token, d.topic, d.sandbox from talkie_devices d
+      select d.token, d.topic, d.sandbox, d.voice from talkie_devices d
       join talkie_users u on u.id = d.user_id
       where d.user_id = ${userId} and u.available`;
     // PushToTalk est réservé à la voix.
@@ -167,45 +167,66 @@ export function createApp({ sql, push, background, topics, delays = { listening:
         on conflict (id) do nothing returning 1`).length > 0;
     }
     // Un renvoi après coupure réseau garde le même index : pas de doublon.
-    await sql`
+    const added = await sql`
       insert into talkie_chunks (message_id, index, audio, last)
       select id, ${index}, ${audio}, ${last} from talkie_messages
       where id = ${id} and from_id = ${me.id}
-      on conflict do nothing`;
+      on conflict do nothing returning 1`;
     const [message] = await sql`
-      select 1 from talkie_messages where id = ${id} and from_id = ${me.id}`;
+      select to_id as to from talkie_messages where id = ${id} and from_id = ${me.id}`;
     if (!message) fail(404, "gone"); // déjà écouté et effacé, ou ami retiré
     if (created) await later(announce(me, to, id));
+    if (last && added.length) await later(announceVoice(me, message.to, id));
   }
 
-  async function announce(me: User, to: string, id: string) {
-    const push = {
-      title: `${me.emoji} ${me.name}`,
-      body: "🎙️ te parle — touche pour écouter",
-      from: me.id,
-      collapseId: id,
-      messageId: id,
-    };
-    const waitsToBeHeard = async () =>
-      (await sql`select 1 from talkie_messages where id = ${id} and not received`).length > 0;
+  const voicePush = (me: User, id: string) => ({
+    title: `${me.emoji} ${me.name}`,
+    body: "🎙️ te parle — touche pour écouter",
+    from: me.id,
+    collapseId: id,
+    messageId: id,
+  });
+  const waitsToBeHeard = async (id: string) =>
+    (await sql`select 1 from talkie_messages where id = ${id} and not received`).length > 0;
 
-    const [{ listening }] = await sql`
+  /** Vrai si une app ouverte joue déjà la voix : inutile de prévenir. */
+  async function heardLive(to: string, id: string) {
+    const [user] = await sql`
       select listening_until > now() as listening from talkie_users where id = ${to}`;
-    if (listening) {
-      // L'app est ouverte et va jouer la voix. Sauf si elle vient d'être fermée : on vérifie.
-      await sleep(delays.listening);
-      if (!(await waitsToBeHeard())) return;
-    }
+    // Sauf si l'app vient d'être fermée : on vérifie.
+    if (user?.listening) await sleep(delays.listening);
+    return !(await waitsToBeHeard(id));
+  }
+
+  async function devicesOf(to: string) {
     const devices = await sql<Device[]>`
-      select token, topic, sandbox from talkie_devices where user_id = ${to}`;
-    const talk = devices.filter(isTalk);
-    const phone = devices.filter((d) => d.topic === topics[0]);
-    const watch = devices.filter((d) => !isTalk(d) && d.topic !== topics[0]);
-    if (!talk.length) return await deliver([...watch, ...phone], push);
+      select token, topic, sandbox, voice from talkie_devices where user_id = ${to}`;
+    return {
+      talk: devices.filter(isTalk),
+      phone: devices.filter((d) => d.topic === topics[0]),
+      watch: devices.filter((d) => !isTalk(d) && d.topic !== topics[0]),
+    };
+  }
+
+  /** La personne commence à parler. */
+  async function announce(me: User, to: string, id: string) {
+    const push = voicePush(me, id);
+    if (await heardLive(to, id)) return;
+    const { talk, phone, watch } = await devicesOf(to);
+    // Ceux qui veulent la voix dans la notification sont prévenus à la fin : `announceVoice`.
+    if (!talk.length) return await deliver([...watch, ...phone.filter((d) => !d.voice)], push);
     // L'iPhone parle tout seul. S'il n'a pas réagi : second essai, et alerte classique.
     await deliver([...talk, ...watch], push);
     await sleep(delays.talk);
-    if (await waitsToBeHeard()) await deliver([...talk, ...phone], push);
+    if (await waitsToBeHeard(id)) await deliver([...talk, ...phone], push);
+  }
+
+  /** La personne a fini de parler : la voix entière peut servir de son de notification. */
+  async function announceVoice(me: User, to: string, id: string) {
+    const { talk, phone } = await devicesOf(to);
+    const voice = phone.filter((d) => d.voice);
+    if (talk.length || !voice.length || await heardLive(to, id)) return;
+    await deliver(voice, { ...voicePush(me, id), voice: true });
   }
 
   /** Attente longue : la réponse part dès que `read` trouve quelque chose. */
@@ -300,10 +321,10 @@ export function createApp({ sql, push, background, topics, delays = { listening:
           await sql`delete from talkie_devices where user_id = ${me.id} and topic = ${topic}`;
         }
         await sql`
-          insert into talkie_devices (token, user_id, topic, sandbox)
-          values (${token}, ${me.id}, ${topic}, ${body.sandbox === true})
+          insert into talkie_devices (token, user_id, topic, sandbox, voice)
+          values (${token}, ${me.id}, ${topic}, ${body.sandbox === true}, ${body.voice === true})
           on conflict (token) do update set user_id = excluded.user_id,
-            topic = excluded.topic, sandbox = excluded.sandbox, updated_at = now()`;
+            topic = excluded.topic, sandbox = excluded.sandbox, voice = excluded.voice, updated_at = now()`;
         return { ok: true };
       }
       case "DELETE /devices/talk":

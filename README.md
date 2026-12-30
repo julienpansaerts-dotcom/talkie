@@ -10,7 +10,8 @@ Maintiens le bouton jaune et parle : ton proche t'entend en direct.
 | Chez ton proche | Ce qui se passe quand tu parles |
 |---|---|
 | App ouverte, montre ou iPhone | ta voix sort en direct, pendant que tu parles |
-| App fermée ou iPhone verrouillé, *Écoute automatique* activée | ta voix sort toute seule **de l'iPhone**, avec un léger retard ; la montre vibre |
+| App fermée ou iPhone verrouillé, mode *En direct* | ta voix sort toute seule **de l'iPhone**, avec un léger retard ; la montre vibre |
+| Même situation, mode *Voix dans la notification* | ta voix sort comme son de la notification, à la fin du message, sans icône permanente ; pas en silencieux |
 | App fermée sur la montre, sans iPhone à portée | la montre vibre, on touche la notification pour écouter |
 
 La dernière ligne est une limite d'Apple. Une app fermée ne peut pas lancer de son sur la montre, et le système
@@ -29,6 +30,7 @@ longtemps quand on relève le poignet.
 Shared/Core      logique, chiffrement, appels au serveur (sans interface)
 Shared/Platform  micro, trousseau, notifications, lien iPhone ↔ montre
 Shared/Views     le bouton
+VoiceNotification  le module qui met la voix dans la notification de l'iPhone
 iOS, Watch       les deux interfaces, et l'écoute automatique de l'iPhone
 supabase         le serveur : une base et une fonction
 ```

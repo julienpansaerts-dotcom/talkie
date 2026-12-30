@@ -1,6 +1,7 @@
 // Envoi de notifications directement au service d'Apple (APNs).
 
-export type Device = { token: string; topic: string; sandbox: boolean };
+/** `voice` : cet iPhone veut la voix elle-même comme son de notification. */
+export type Device = { token: string; topic: string; sandbox: boolean; voice: boolean };
 export type Push = {
   title: string;
   body: string;
@@ -8,6 +9,8 @@ export type Push = {
   collapseId: string;
   /** Présent pour un message vocal : l'iPhone peut le jouer tout seul. */
   messageId?: string;
+  /** Message complet : le module de l'app remplace le son par la voix. */
+  voice?: boolean;
 };
 /** Jeton PushToTalk d'un iPhone, par opposition à une notification classique. */
 export const isTalk = (device: Device) => device.topic.endsWith(".voip-ptt");
@@ -57,8 +60,10 @@ export function apnsSender(keyId: string, teamId: string, p8: string): PushSende
         alert: { title: push.title, body: push.body },
         sound: "default",
         "thread-id": push.from,
+        ...(push.voice ? { "mutable-content": 1 } : {}),
       },
       from: push.from,
+      ...(push.voice ? { messageId: push.messageId } : {}),
     });
     const results = await Promise.all(devices.map(async (device) => {
       const host = device.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";

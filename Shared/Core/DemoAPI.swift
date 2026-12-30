@@ -37,7 +37,7 @@ actor DemoAPI: TalkieAPI {
     }
 
     func deleteAccount(token: String) {}
-    func registerDevice(pushToken: String, topic: String, sandbox: Bool, token: String) {}
+    func registerDevice(pushToken: String, topic: String, sandbox: Bool, voice: Bool, token: String) {}
 
     func invite(code: String, token: String) throws -> TalkieState { throw APIError(code: "unknown_code") }
 

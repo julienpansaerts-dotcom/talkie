@@ -42,9 +42,15 @@ Un secret GitHub ne peut pas être relu : il faut repartir des valeurs d'origine
 
 1. *Actions › **Serveur** › Run workflow*. Il doit finir en vert.
 2. *Actions › **TestFlight** › Run workflow*. **La première fois, il s'arrête exprès**, après avoir créé
-   les identifiants `com.julienpansaerts.talkie` et `com.julienpansaerts.talkie.watchkitapp`.
+   les identifiants `com.julienpansaerts.talkie`, `com.julienpansaerts.talkie.watchkitapp` et
+   `com.julienpansaerts.talkie.voix`.
 3. [Identifiers](https://developer.apple.com/account/resources/identifiers/list) › `com.julienpansaerts.talkie` :
    vérifie que **Push to Talk** est coché, sinon coche-le et enregistre.
+   Il faut aussi un **App Group**, qui permet à la notification de jouer la voix :
+   - [App Groups](https://developer.apple.com/account/resources/identifiers/list/applicationGroup) › **+** ›
+     *App Groups*, description `Talkie`, identifiant `group.com.julienpansaerts.talkie` ;
+   - retour aux *App IDs* : dans `com.julienpansaerts.talkie`, à côté de **App Groups**, touche *Configure*,
+     coche ce groupe et enregistre ; fais de même dans `com.julienpansaerts.talkie.voix`.
 4. [App Store Connect](https://appstoreconnect.apple.com/apps) › **+** › *Nouvelle app* : plateforme iOS,
    langue français, identifiant `com.julienpansaerts.talkie`, SKU `talkie`. Le nom doit être unique sur
    l'App Store : « Talkie » seul est sûrement pris, essaie par exemple « Talkie Famille ».
@@ -67,9 +73,14 @@ groupe externe.
 
 ## Premier réglage, sur chaque iPhone
 
-À la première ouverture, réponds **Activer** à la question sur l'écoute automatique : la voix sortira toute seule de l'iPhone, même verrouillé. Apple exige
-que chacun l'active lui-même. L'iPhone affiche alors un indicateur Talkie, et une seule app de ce type peut être
-active à la fois.
+À la première ouverture, choisis ce que fait l'iPhone quand Talkie est fermé. On peut changer ensuite avec
+**Quand Talkie est fermé**.
+
+- **En direct** : la voix sort toute seule, même iPhone verrouillé. Apple impose alors un indicateur Talkie
+  permanent en haut de l'écran, et une seule app de ce type peut être active à la fois.
+- **Voix dans la notification** : la voix sort à la fin du message (29 s au maximum), sans indicateur. Rien ne sort
+  en silencieux ou en mode Concentration. iPhone verrouillé et montre au poignet, la notification va à la montre.
+- **Notification simple** : on la touche pour écouter.
 
 Ne ferme pas Talkie en la balayant vers le haut dans le sélecteur d'apps : iOS peut alors cesser de la réveiller.
 
@@ -79,6 +90,6 @@ Ne ferme pas Talkie en la balayant vers le haut dans le sélecteur d'apps : iOS 
 |---|---|
 | Tout marche app ouverte, mais aucune notification | Supabase › *Edge Functions › talkie › Logs*, cherche `APNs`. `InvalidProviderToken` : mauvais `APNS_KEY_ID`, `APNS_KEY_P8` ou `APPLE_TEAM_ID`. |
 | `No signing certificate` / `Cloud signing permission` | La clé App Store Connect n'a pas le rôle **Admin**. |
-| La voix ne sort pas de l'iPhone verrouillé | Talkie › *Réglages › Diagnostic de l'écoute automatique*. Sans « message annoncé », la notification n'arrive pas ; « haut-parleur refusé » : iOS n'a pas ouvert le son. |
+| La voix ne sort pas de l'iPhone verrouillé | Talkie › *Réglages › Diagnostic de l'écoute*. En direct : sans « message annoncé », la notification n'arrive pas ; « haut-parleur refusé » : iOS n'a pas ouvert le son. |
 | « Mode démo » à l'ouverture | L'app a été compilée sans `SUPABASE_PROJECT_REF`. |
 | La montre reste sur « Ouvre Talkie sur ton iPhone » | Ouvre l'app iPhone, montre à proximité, et attends quelques secondes. |

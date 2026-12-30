@@ -56,7 +56,9 @@ async function ensureBundleId(identifier, name, wanted) {
 }
 
 try {
-  await ensureBundleId(BUNDLE_ID, "Talkie", ["PUSH_NOTIFICATIONS", "PUSH_TO_TALK"]);
+  await ensureBundleId(BUNDLE_ID, "Talkie", ["PUSH_NOTIFICATIONS", "PUSH_TO_TALK", "APP_GROUPS"]);
+  // Le groupe lui-même se rattache à la main, l'API ne le permet pas (docs/PUBLIER.md, étape 4).
+  await ensureBundleId(`${BUNDLE_ID}.voix`, "Talkie Voix", ["APP_GROUPS"]);
   await ensureBundleId(`${BUNDLE_ID}.watchkitapp`, "Talkie Watch", ["PUSH_NOTIFICATIONS"]);
   const { data: apps } = await api("GET", `apps?filter[bundleId]=${BUNDLE_ID}`);
   if (!apps.some((app) => app.attributes.bundleId === BUNDLE_ID)) {

@@ -8,5 +8,7 @@ iOS/Info.plist
 Watch/Info.plist
 iOS/Talkie.entitlements
 Watch/TalkieWatch.entitlements
+VoiceNotification/Info.plist
+VoiceNotification/TalkieVoice.entitlements
 *.p8
 *.ipa
