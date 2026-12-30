@@ -2,63 +2,104 @@ import Observation
 import UserNotifications
 import WatchKit
 
+/// Combien de temps rester à l'écoute, en minutes.
+enum ListenLength: Int, CaseIterable, Identifiable {
+    case ten = 10, half = 30, hour = 60, always = 0
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .ten: "10 min"
+        case .half: "30 min"
+        case .hour: "1 h"
+        case .always: "En continu"
+        }
+    }
+
+    var end: Date { self == .always ? .distantFuture : .now.addingTimeInterval(Double(rawValue) * 60) }
+}
+
 /// « Rester à l'écoute » : garde Talkie éveillé poignet baissé, pour que la voix sorte toute seule.
 /// watchOS n'a pas PushToTalk. On passe par une session prolongée, limitée à une heure par Apple,
-/// et qui ne peut démarrer qu'avec l'app à l'écran : on la renouvelle à chaque ouverture.
+/// et qui ne peut démarrer qu'avec l'app à l'écran : « En continu » la renouvelle à chaque ouverture.
 @MainActor
 @Observable
 final class Standby: NSObject {
     static let shared = Standby()
 
-    /// L'interrupteur. Reste allumé quand la session se termine, pour repartir à la prochaine ouverture.
-    private(set) var isWanted = UserDefaults.standard.bool(forKey: "standby") {
-        didSet { UserDefaults.standard.set(isWanted, forKey: "standby") }
+    /// Jusqu'à quand la personne veut écouter ; passé = non.
+    private(set) var until = UserDefaults.standard.object(forKey: "standbyUntil") as? Date ?? .distantPast {
+        didSet { UserDefaults.standard.set(until, forKey: "standbyUntil") }
     }
-    /// Fin de la session en cours ; `nil` si la montre ne reste pas à l'écoute.
-    private(set) var end: Date?
+    /// Durée d'écoute après avoir touché la notification d'un proche.
+    var conversationLength = (UserDefaults.standard.object(forKey: "conversation") as? Int)
+        .flatMap(ListenLength.init) ?? .ten {
+        didSet { UserDefaults.standard.set(conversationLength.rawValue, forKey: "conversation") }
+    }
+    /// La montre écoute vraiment, en ce moment.
+    private(set) var isOn = false
     private(set) var journal = UserDefaults.standard.stringArray(forKey: "journal") ?? []
 
     @ObservationIgnored private var session: WKExtendedRuntimeSession?
     @ObservationIgnored private var startedAt = Date.distantPast
     @ObservationIgnored private var isRenewing = false
-    /// Notification touchée : on reste à l'écoute le temps de la conversation, sans rien activer avant.
-    @ObservationIgnored private var conversationEnd = Date.distantPast
-    @ObservationIgnored private var conversationTask: Task<Void, Never>?
-    private static let conversationDuration: TimeInterval = 10 * 60
-
-    private var isNeeded: Bool { isWanted || conversationEnd > .now }
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    /// Ce que propose le rappel de fin ; `nil` pour une courte conversation.
+    @ObservationIgnored private var repeats: ListenLength?
     @ObservationIgnored private var model: AppModel { Services.shared.model }
 
-    func set(_ wanted: Bool) {
-        isWanted = wanted
-        if wanted {
-            appBecameActive()
-        } else {
-            conversationEnd = .distantPast
-            session?.invalidate()
-        }
+    var isAlways: Bool { until == .distantFuture }
+    var isNeeded: Bool { until > .now }
+
+    func listen(_ length: ListenLength) {
+        listen(until: length.end, repeats: length == .hour || length == .always ? length : nil)
     }
 
-    /// La personne vient de toucher la notification d'un proche.
+    /// La personne vient de toucher la notification d'un proche. Ne raccourcit jamais une écoute en cours.
     func beginConversation() {
-        conversationEnd = .now.addingTimeInterval(Self.conversationDuration)
+        guard conversationLength.end > until else { return resume() }
+        listen(conversationLength)
+    }
+
+    func stop() {
+        until = .distantPast
+        repeats = nil
+        timer?.cancel()
+        session?.invalidate()
+    }
+
+    private func listen(until date: Date, repeats: ListenLength?) {
+        until = date
+        self.repeats = repeats
+        resume()
+    }
+
+    private func resume() {
         // Sinon, l'app arrive à l'écran : `appBecameActive` prendra le relais.
         if WKApplication.shared().applicationState == .active { appBecameActive() }
-        conversationTask?.cancel()
-        conversationTask = Task {
-            try? await Task.sleep(for: .seconds(Self.conversationDuration))
-            guard !Task.isCancelled, !isNeeded else { return }
-            session?.invalidate()
-        }
     }
 
     func appBecameActive() {
         guard isNeeded, model.identity != nil else { return }
+        if isAlways { repeats = .always }
+        stopOnTime()
         guard let session else { return begin() }
-        // Inutile de recommencer à chaque coup d'œil.
-        guard Date.now.timeIntervalSince(startedAt) > 10 * 60 else { return }
+        // Inutile de recommencer si la session en cours suffit, ni à chaque coup d'œil.
+        guard until > startedAt.addingTimeInterval(3600), Date.now.timeIntervalSince(startedAt) > 60 else { return }
+        if isAlways, Date.now.timeIntervalSince(startedAt) < 10 * 60 { return }
         isRenewing = true
         session.invalidate()
+    }
+
+    private func stopOnTime() {
+        timer?.cancel()
+        guard !isAlways else { return }
+        timer = Task {
+            try? await Task.sleep(for: .seconds(until.timeIntervalSinceNow))
+            guard !Task.isCancelled else { return }
+            session?.invalidate()
+        }
     }
 
     /// Message arrivé poignet baissé.
@@ -81,8 +122,9 @@ final class Standby: NSObject {
         session.start()
     }
 
-    private func started(until date: Date?) {
-        end = date ?? startedAt.addingTimeInterval(3600)
+    private func started(_ id: ObjectIdentifier) {
+        guard let session, ObjectIdentifier(session) == id else { return }
+        isOn = true
         model.setStandby(true)
         note("à l'écoute")
     }
@@ -90,28 +132,33 @@ final class Standby: NSObject {
     private func ended(_ id: ObjectIdentifier, reason: WKExtendedRuntimeSessionInvalidationReason, error: String?) {
         guard let session, ObjectIdentifier(session) == id else { return }
         self.session = nil
-        end = nil
+        isOn = false
         note("fin (raison \(reason.rawValue))\(error.map { " : \($0)" } ?? "")")
-        let renew = isRenewing && isNeeded
+        // `none` : on l'a arrêtée nous-mêmes, et la personne a pu relancer l'écoute entre-temps.
+        let renew = isNeeded && (isRenewing || reason == .none)
         isRenewing = false
         if renew, WKApplication.shared().applicationState == .active { return begin() }
         model.setStandby(false)
         // Sinon la personne croirait encore entendre ses proches.
-        if isWanted { notify("Talkie n'est plus à l'écoute", "Ouvre Talkie pour une heure de plus.") }
+        if let repeats {
+            notify("Talkie n'est plus à l'écoute", "Touche pour une heure de plus.", listen: repeats)
+        }
     }
 
-    private func notify(_ title: String, _ body: String) {
+    private func notify(_ title: String, _ body: String, listen length: ListenLength? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
+        content.sound = .default
+        if let length { content.userInfo = ["listen": length.rawValue] }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: title, content: content, trigger: nil))
     }
 }
 
 extension Standby: WKExtendedRuntimeSessionDelegate {
     nonisolated func extendedRuntimeSessionDidStart(_ session: WKExtendedRuntimeSession) {
-        let date = session.expirationDate
-        Task { @MainActor in started(until: date) }
+        let id = ObjectIdentifier(session)
+        Task { @MainActor in started(id) }
     }
 
     nonisolated func extendedRuntimeSessionWillExpire(_ session: WKExtendedRuntimeSession) {}

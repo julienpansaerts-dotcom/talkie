@@ -27,7 +27,7 @@ final class Services: NSObject {
         guard !isDemo else { return }
         model.onIdentityChange = { [weak self] identity in
             self?.keychain.save(identity)
-            self?.shareIdentityWithWatch()
+            self?.shareWithWatch()
         }
     }
 
@@ -78,13 +78,22 @@ final class Services: NSObject {
 
     // MARK: iPhone → montre
 
-    private func shareIdentityWithWatch() {
+    func shareWithWatch() {
         #if os(iOS)
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
               WCSession.default.isWatchAppInstalled else { return }
         // Données vides = compte supprimé : la montre l'oublie aussi.
         let data = model.identity.flatMap { try? JSONEncoder().encode($0) } ?? Data()
-        try? WCSession.default.updateApplicationContext(["identity": data])
+        let home = HomePlace.saved.flatMap { try? JSONEncoder().encode($0) } ?? Data()
+        try? WCSession.default.updateApplicationContext(["identity": data, "home": home])
+        #endif
+    }
+
+    private func adoptHome(_ data: Data?) {
+        #if os(watchOS)
+        guard let data else { return } // iPhone pas encore à jour
+        HomePlace.saved = try? JSONDecoder().decode(HomePlace.self, from: data)
+        Task { await HomeReminder.update() }
         #endif
     }
 
@@ -103,15 +112,21 @@ extension Services: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState,
                              error: Error?) {
         let received = session.receivedApplicationContext["identity"] as? Data
+        let home = session.receivedApplicationContext["home"] as? Data
         Task { @MainActor in
             if let received { adoptFromPhone(received) }
-            if model.identity != nil { shareIdentityWithWatch() }
+            adoptHome(home)
+            if model.identity != nil { shareWithWatch() }
         }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
         guard let data = context["identity"] as? Data else { return }
-        Task { @MainActor in adoptFromPhone(data) }
+        let home = context["home"] as? Data
+        Task { @MainActor in
+            adoptFromPhone(data)
+            adoptHome(home)
+        }
     }
 
     #if os(iOS)
@@ -122,7 +137,7 @@ extension Services: WCSessionDelegate {
     /// L'app vient d'être installée sur la montre.
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
         Task { @MainActor in
-            if model.identity != nil { shareIdentityWithWatch() }
+            if model.identity != nil { shareWithWatch() }
         }
     }
     #endif
@@ -132,12 +147,21 @@ extension Services: UNUserNotificationCenterDelegate {
     /// App à l'écran : la voix arrive directement, pas besoin d'alerte.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // Un rappel de la montre elle-même (maison, fin d'écoute).
+        if notification.request.content.userInfo["listen"] != nil { return [.banner, .sound] }
         await model.refresh()
         return []
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
+        #if os(watchOS)
+        if let minutes = response.notification.request.content.userInfo["listen"] as? Int {
+            guard let length = ListenLength(rawValue: minutes),
+                  response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+            return await Standby.shared.listen(length)
+        }
+        #endif
         guard let friendID = response.notification.request.content.userInfo["from"] as? String else { return }
         await open(friendID)
     }

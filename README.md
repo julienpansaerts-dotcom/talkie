@@ -12,14 +12,18 @@ Maintiens le bouton jaune et parle : ton proche t'entend en direct.
 | App ouverte, montre ou iPhone | ta voix sort en direct, pendant que tu parles |
 | App fermée ou iPhone verrouillé, mode *En direct* | ta voix sort toute seule **de l'iPhone**, avec un léger retard ; la montre vibre |
 | Même situation, mode *Voix dans la notification* | ta voix sort comme son de la notification, à la fin du message, sans icône permanente ; pas en silencieux |
-| Montre, *Rester à l'écoute* activé, poignet baissé | ta voix sort en direct **de la montre**, pendant une heure renouvelée à chaque ouverture (à confirmer sur une vraie montre) |
+| Montre, *Rester à l'écoute* activé (10 min, 30 min, 1 h ou en continu), poignet baissé | ta voix sort en direct **de la montre** ; Apple limite chaque session à une heure, renouvelée en ouvrant l'app (à confirmer sur une vraie montre) |
 | App fermée sur la montre, sans iPhone à portée | la montre vibre, on touche la notification pour écouter |
 
 La dernière ligne est une limite d'Apple. Une app fermée ne peut pas lancer de son sur la montre, et le système
 prévu pour ça, [PushToTalk](https://developer.apple.com/documentation/pushtotalk/ptchannelmanager), n'existe que sur
 iPhone et iPad. L'ancienne app d'Apple n'était pas soumise à ces règles.
 
-Toucher la notification sur la montre garde aussi la conversation ouverte dix minutes, poignet baissé.
+Toucher la notification sur la montre garde aussi la conversation ouverte, dix minutes par défaut.
+
+**À la maison** (iPhone, *Quand Talkie est fermé*) : l'iPhone passe tout seul en *Voix dans la notification* à
+l'arrivée et en *Notification simple* au départ. La montre propose alors de rester à l'écoute, en un geste. La
+position reste sur les appareils.
 
 *Rester à l'écoute* contourne cette limite avec une session prolongée (`physical-therapy`), prévue par Apple pour un
 autre usage : l'App Store pourrait la refuser. Elle use davantage la batterie.

@@ -15,7 +15,9 @@ struct TalkieWatchApp: App {
             .noticeAlert(model)
             .followsScene(model)
             .onChange(of: phase, initial: true) { _, phase in
-                if phase == .active { Standby.shared.appBecameActive() }
+                guard phase == .active, !Services.shared.isDemo else { return }
+                Standby.shared.appBecameActive()
+                Task { await HomeReminder.update() }
             }
         }
     }

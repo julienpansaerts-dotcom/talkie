@@ -298,6 +298,7 @@ private struct SettingsView: View {
                                 isPresented: $isConfirmingDelete, titleVisibility: .visible) {
                 Button("Supprimer", role: .destructive) {
                     dismiss()
+                    HomeListening.shared.forget()
                     AutoListen.shared.set(.simple)
                     Task { await model.deleteAccount() }
                 }
@@ -331,9 +332,42 @@ private struct ListenModeView: View {
             } footer: {
                 Text("Quand Talkie est ouvert, la voix sort toujours en direct.")
             }
+            HomeSection()
         }
         .navigationTitle("Quand Talkie est fermé")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Change de mode tout seul en arrivant à la maison et en partant.
+private struct HomeSection: View {
+    private let home = HomeListening.shared
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Section {
+            if home.place != nil {
+                Label("Automatique à la maison", systemImage: "house.fill")
+            }
+            Button(home.place == nil ? "Je suis à la maison" : "Changer : ma maison est ici") { home.setHere() }
+                .disabled(home.isLocating)
+            if home.isLocating { ProgressView() }
+            if let problem = home.problem {
+                Text(problem).font(.footnote).foregroundStyle(.orange)
+                Button("Ouvrir les réglages") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            }
+            if home.place != nil {
+                Button("Ne plus changer tout seul", role: .destructive) { home.forget() }
+            }
+        } header: {
+            Text("À la maison")
+        } footer: {
+            Text("En arrivant, l'iPhone passe en « Voix dans la notification » et la montre te propose de rester à l'écoute. "
+                + "En partant, il repasse en « Notification simple ». Le mode « En direct » n'est jamais modifié. "
+                + "L'adresse reste sur ton iPhone et ta montre.")
+        }
     }
 }
 

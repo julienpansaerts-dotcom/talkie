@@ -159,7 +159,7 @@ final class AutoListen: NSObject {
         isPlaying = false
     }
 
-    private func note(_ event: String) {
+    func note(_ event: String) {
         let time = Date.now.formatted(.dateTime.day().month().hour().minute().second())
         journal = Array((journal + ["\(time) · \(event)"]).suffix(40))
         UserDefaults.standard.set(journal, forKey: "journal")

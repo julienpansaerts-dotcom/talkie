@@ -32,6 +32,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         TalkieAPIHost: $(TALKIE_API_HOST)
         NSMicrophoneUsageDescription: Talkie transmet ta voix à ton proche pendant que tu maintiens le bouton.
+        NSLocationWhenInUseUsageDescription: Talkie s'en sert pour passer à l'écoute quand tu arrives à la maison. Ta position reste sur tes appareils.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Talkie s'en sert pour passer à l'écoute quand tu arrives à la maison. Ta position reste sur tes appareils.
         # Chiffrement fourni par le système d'Apple uniquement (CryptoKit, HTTPS).
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
@@ -96,6 +98,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         TalkieAPIHost: $(TALKIE_API_HOST)
         NSMicrophoneUsageDescription: Talkie transmet ta voix à ton proche pendant que tu maintiens le bouton.
+        NSLocationWhenInUseUsageDescription: Talkie s'en sert pour passer à l'écoute quand tu arrives à la maison. Ta position reste sur tes appareils.
         ITSAppUsesNonExemptEncryption: false
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.julienpansaerts.talkie
