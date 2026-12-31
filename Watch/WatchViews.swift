@@ -42,6 +42,7 @@ struct WatchOnboarding: View {
 struct WatchFriendList: View {
     @Bindable var model: AppModel
     @State private var isAdding = false
+    private let standby = Standby.shared
 
     var body: some View {
         NavigationStack {
@@ -52,6 +53,13 @@ struct WatchFriendList: View {
                         set: { value in Task { await model.update(available: value) } }
                     ))
                     .tint(.accentColor)
+                    NavigationLink { StandbyView() } label: {
+                        VStack(alignment: .leading) {
+                            Text("Rester à l'écoute")
+                            StandbyStatus().font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .listItemTint(standby.isOn ? Color.accentColor.opacity(0.35) : nil)
                 }
                 if model.isOffline { Label("Pas de connexion", systemImage: "wifi.slash").foregroundStyle(.orange) }
                 if !model.hasLoaded && !model.isOffline { ProgressView().frame(maxWidth: .infinity) }
@@ -64,11 +72,78 @@ struct WatchFriendList: View {
                         }
                 }
                 Button("Ajouter un ami", systemImage: "plus") { isAdding = true }
+                NavigationLink("Diagnostic") { WatchJournal() }
             }
             .navigationTitle("Talkie")
             .navigationDestination(item: $model.openFriendID) { WatchTalkView(model: model, friendID: $0) }
             .sheet(isPresented: $isAdding) { WatchAddFriend(model: model) }
         }
+    }
+}
+
+private struct StandbyStatus: View {
+    private let standby = Standby.shared
+
+    var body: some View {
+        if !standby.isNeeded {
+            Text("Même poignet baissé")
+        } else if !standby.isOn {
+            Text("En pause")
+        } else if standby.isAlways {
+            Text("En continu")
+        } else {
+            Text("Jusqu'à \(standby.until, style: .time)")
+        }
+    }
+}
+
+private struct StandbyView: View {
+    @Bindable private var standby = Standby.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            if standby.isNeeded {
+                Button("Arrêter", systemImage: "stop.fill", role: .destructive) {
+                    standby.stop()
+                    dismiss()
+                }
+            }
+            Section {
+                ForEach(ListenLength.allCases) { length in
+                    Button(length.title) {
+                        standby.listen(length)
+                        dismiss()
+                    }
+                }
+            } footer: {
+                Text("La voix sort toute seule, même poignet baissé. En continu : rouvre Talkie au moins une fois par heure. "
+                    + "Use plus de batterie.")
+            }
+            Section {
+                Picker("Durée", selection: $standby.conversationLength) {
+                    ForEach(ListenLength.allCases.filter { $0 != .always }) { Text($0.title) }
+                }
+            } header: {
+                Text("Après une notification")
+            } footer: {
+                Text("Quand tu touches la notification d'un proche, la conversation reste ouverte.")
+            }
+        }
+        .navigationTitle("Écoute")
+    }
+}
+
+private struct WatchJournal: View {
+    private let standby = Standby.shared
+
+    var body: some View {
+        List {
+            if standby.journal.isEmpty { Text("Rien pour l'instant").foregroundStyle(.secondary) }
+            ForEach(Array(standby.journal.reversed().enumerated()), id: \.offset) { Text($1).font(.footnote) }
+            ShareLink(item: standby.journal.joined(separator: "\n"))
+        }
+        .navigationTitle("Diagnostic")
     }
 }
 

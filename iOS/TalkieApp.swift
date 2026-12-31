@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Services.shared.start()
+        if !Services.shared.isDemo { HomeListening.shared.start() }
         if !Services.shared.isDemo { Task { await AutoListen.shared.start() } }
         return true
     }

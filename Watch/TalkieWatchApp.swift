@@ -5,6 +5,7 @@ import WatchKit
 struct TalkieWatchApp: App {
     @WKApplicationDelegateAdaptor private var delegate: WatchDelegate
     private let model = Services.shared.model
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -13,12 +14,22 @@ struct TalkieWatchApp: App {
             }
             .noticeAlert(model)
             .followsScene(model)
+            .onChange(of: phase, initial: true) { _, phase in
+                guard phase == .active, !Services.shared.isDemo else { return }
+                Standby.shared.appBecameActive()
+                Task { await HomeReminder.update() }
+            }
         }
     }
 }
 
 final class WatchDelegate: NSObject, WKApplicationDelegate {
-    func applicationDidFinishLaunching() { Services.shared.start() }
+    func applicationDidFinishLaunching() {
+        Services.shared.start()
+        Services.shared.model.onStandbyMessage = { error in
+            Standby.shared.received(error: error)
+        }
+    }
 
     func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
         Services.shared.received(pushToken: deviceToken)
